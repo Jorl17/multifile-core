@@ -254,6 +254,35 @@ namespace NzbDrone.Core.Test.Multifile
         }
 
         [Test]
+        public void should_keep_a_file_that_replaces_a_source_file_just_before_its_delete([Values] bool isBeforeRename, [Values(1, 2, 3)] int file)
+        {
+            const string replacement = "from another program";
+
+            UseDisk(true);
+            Reset(false);
+            var faults = new FaultInjector();
+            using var app = new MultifileTestApp(TempFolder, faults);
+
+            void ReplaceSourceFiles()
+            {
+                foreach (var path in RelativePaths.Select(p => Path.Combine(_source, p)))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    File.Delete(path);
+                    File.WriteAllText(path, replacement);
+                }
+            }
+
+            // The first rename gives the copy of the folder its name.
+            faults.RunBeforeCall(isBeforeRename ? nameof(IVersionFiles.Rename) : nameof(IDiskProvider.DeleteFile), isBeforeRename ? file + 1 : file, ReplaceSourceFiles);
+            faults.IsActive = true;
+            app.Get<IFolderMover>().TryMove(_source, _destination);
+
+            CheckFiles(_destination, "after the move");
+            RelativePaths.Select(p => File.ReadAllText(Path.Combine(_source, p))).Should().OnlyContain(content => content == replacement);
+        }
+
+        [Test]
         public void should_find_the_files_after_a_rename_that_we_could_not_undo()
         {
             Reset(false);
