@@ -492,8 +492,10 @@ namespace NzbDrone.Core.Multifile.Files
                 switch (entry.Kind)
                 {
                     case EntryKind.Link when _files.IsLink(path) && _files.IsLink(copy):
-                    case EntryKind.File when !_files.IsLink(path) && _identityReader.Read(path) == entry.Identity && _files.HasSize(copy, entry.Identity.Size):
                         _files.Delete(path);
+                        break;
+                    case EntryKind.File when !_files.IsLink(path) && _identityReader.Read(path) == entry.Identity && _files.HasSize(copy, entry.Identity.Size):
+                        DeleteUnchanged(path, entry.Identity);
                         break;
                     case EntryKind.Folder when _files.FolderExists(path) && !Directory.EnumerateFileSystemEntries(path).Any():
                         Directory.Delete(path);
@@ -506,6 +508,36 @@ namespace NzbDrone.Core.Multifile.Files
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 _logger.Warn(e, "Unable to delete '{0}' after the move", path);
+            }
+        }
+
+        /// <summary>
+        /// Give the file the name of a backup, check it again and delete it. Another
+        /// program can put a file at the path at any moment, and we never delete that one.
+        /// </summary>
+        private void DeleteUnchanged(string path, FileIdentity identity)
+        {
+            var asidePath = path + BackupFiles.Suffix;
+
+            _files.Rename(path, asidePath);
+
+            try
+            {
+                if (_identityReader.Read(asidePath) == identity)
+                {
+                    _files.Delete(asidePath);
+                }
+                else
+                {
+                    _logger.Warn("'{0}' stays, because it changed during the move", path);
+                }
+            }
+            finally
+            {
+                if (_files.EntryExists(asidePath))
+                {
+                    _files.Rename(asidePath, path);
+                }
             }
         }
 
